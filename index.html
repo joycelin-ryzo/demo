@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WEBA — AI 活動生成器</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size:16px; }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* Audience cards */
+    .audience-card {
+      border: 1px solid #6B6B6B; background: #535353; cursor: pointer;
+      transition: border-color 0.12s cubic-bezier(0.4,0,0.2,1);
+    }
+    .audience-card.selected { border-color: #00C8A4; }
+    .audience-card:hover:not(.selected) { border-color: rgba(250,250,250,0.4); }
+
+    /* Type selector buttons */
+    .type-btn {
+      background: #626262; color: rgba(250,250,250,0.6); border: 1px solid #6B6B6B;
+      transition: background-color 0.12s cubic-bezier(0.4,0,0.2,1),
+                  color 0.12s cubic-bezier(0.4,0,0.2,1),
+                  border-color 0.12s cubic-bezier(0.4,0,0.2,1);
+    }
+    .type-btn.selected { background: #00C8A4; color: #FAFAFA; border-color: #00C8A4; }
+    .type-btn:hover:not(.selected) { background: rgba(250,250,250,0.1); color: #FAFAFA; }
+
+    /* Sidebar */
+    .sidebar-item {
+      display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+      font-size: 14px; font-weight: 400; color: rgba(250,250,250,0.6); cursor: pointer;
+      transition: background-color 0.12s cubic-bezier(0.4,0,0.2,1), color 0.12s cubic-bezier(0.4,0,0.2,1);
+      user-select: none;
+    }
+    .sidebar-item:hover { background: rgba(250,250,250,0.08); color: #FAFAFA; }
+    .sidebar-item.active { background: #00C8A4; color: #FAFAFA; font-weight: 500; }
+
+    /* Primary button */
+    .weba-btn-primary {
+      background: #00C8A4; color: #FAFAFA;
+      transition: background-color 0.12s cubic-bezier(0.4,0,0.2,1);
+    }
+    .weba-btn-primary:hover { background: #22d4ad; }
+
+    /* Loading dots */
+    .loading-dot { animation: ldBounce 1.2s infinite; }
+    .loading-dot:nth-child(2) { animation-delay: 0.18s; }
+    .loading-dot:nth-child(3) { animation-delay: 0.36s; }
+    @keyframes ldBounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 1; }
+      40% { transform: translateY(-8px); opacity: 0.5; }
+    }
+
+    /* Panel transition */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .fade-up { animation: fadeUp 0.3s cubic-bezier(0.4,0,0.2,1) both; }
+
+    /* ── Step 3 Editor ── */
+
+    /* Editable card — highlights border on focus-within */
+    .edit-card {
+      background: #535353; border: 1px solid #6B6B6B; border-radius: 8px; padding: 16px;
+      transition: border-color 0.12s cubic-bezier(0.4,0,0.2,1);
+    }
+    .edit-card:focus-within { border-color: rgba(250,250,250,0.3); }
+
+    /* Section label */
+    .section-label { font-size: 13px; color: rgba(250,250,250,0.4); margin: 0 0 10px; }
+
+    /* Input styled as plain text */
+    .inline-input {
+      background: transparent; border: none; border-bottom: 1px solid transparent;
+      color: #FAFAFA; font-family: inherit; outline: none; width: 100%; padding: 2px 0;
+      transition: border-color 0.12s cubic-bezier(0.4,0,0.2,1);
+    }
+    .inline-input:hover  { border-bottom-color: rgba(250,250,250,0.2); }
+    .inline-input:focus  { border-bottom-color: #00C8A4; }
+    textarea.inline-input { resize: none; }
+
+    /* List row */
+    .list-row {
+      display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 4px;
+      transition: background-color 0.12s cubic-bezier(0.4,0,0.2,1);
+    }
+    .list-row:hover { background: rgba(250,250,250,0.05); }
+    .list-row:hover .row-del { opacity: 1; }
+
+    /* Delete button */
+    .row-del {
+      opacity: 0; background: none; border: none; color: #FF777E; cursor: pointer;
+      font-size: 12px; padding: 2px 5px; border-radius: 3px; flex-shrink: 0; line-height: 1;
+      transition: opacity 0.12s cubic-bezier(0.4,0,0.2,1), background-color 0.12s;
+    }
+    .row-del:hover { background: rgba(255,119,126,0.12); }
+
+    /* Add row button */
+    .add-btn {
+      display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 4px;
+      font-size: 13px; color: rgba(250,250,250,0.4); border: none; background: none;
+      cursor: pointer; font-family: inherit; width: 100%; text-align: left;
+      transition: background-color 0.12s, color 0.12s;
+    }
+    .add-btn:hover { background: rgba(250,250,250,0.06); color: #00C8A4; }
+
+    /* Required badge toggle */
+    .req-badge {
+      font-size: 12px; padding: 2px 6px; border-radius: 3px; cursor: pointer;
+      flex-shrink: 0; user-select: none; transition: all 0.12s;
+    }
+    .req-badge.on  { background: rgba(0,200,164,0.15); color: #00C8A4; border: 1px solid rgba(0,200,164,0.3); }
+    .req-badge.off { background: rgba(250,250,250,0.05); color: rgba(250,250,250,0.35); border: 1px solid #6B6B6B; }
+
+    /* Option radio dot */
+    .opt-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid rgba(250,250,250,0.35); flex-shrink: 0; }
+
+    /* Message tabs (Step 4) */
+    .msg-tab {
+      padding: 8px 16px; font-size: 14px; font-weight: 500; background: none; border: none;
+      border-bottom: 2px solid transparent; color: rgba(250,250,250,0.45);
+      cursor: pointer; font-family: inherit; margin-bottom: -1px;
+      transition: color 0.12s cubic-bezier(0.4,0,0.2,1), border-color 0.12s;
+    }
+    .msg-tab:hover { color: rgba(250,250,250,0.8); }
+    .msg-tab.active { color: #00C8A4; border-bottom-color: #00C8A4; }
+    .msg-panel { display: none; }
+    .msg-panel.active { display: block; }
+
+    /* Step 1 selection cards */
+    .sel-card {
+      border: 1px solid #6B6B6B; background: #626262; border-radius: 8px;
+      padding: 14px 16px; cursor: pointer; display: flex; align-items: center; gap: 10px;
+      transition: border-color 0.12s cubic-bezier(0.4,0,0.2,1), background-color 0.12s;
+    }
+    .sel-card.selected { border-color: #00C8A4; background: rgba(0,200,164,0.08); }
+    .sel-card:hover:not(.selected) { border-color: rgba(250,250,250,0.35); background: rgba(250,250,250,0.04); }
+
+    /* Channel cards (Step 4) */
+    .channel-card {
+      border: 1px solid #6B6B6B; border-radius: 8px; padding: 12px 14px; cursor: pointer;
+      transition: border-color 0.12s cubic-bezier(0.4,0,0.2,1), background-color 0.12s;
+    }
+    .channel-card:hover:not(.selected) { border-color: rgba(250,250,250,0.3); }
+    .channel-card.selected { border-color: #00C8A4; background: rgba(0,200,164,0.05); }
+    .ch-check {
+      width: 16px; height: 16px; border-radius: 3px; border: 1.5px solid #6B6B6B; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      transition: border-color 0.12s, background-color 0.12s;
+    }
+    .channel-card.selected .ch-check { border-color: #00C8A4; background: rgba(0,200,164,0.15); }
+
+    /* Question block */
+    .question-block {
+      background: rgba(250,250,250,0.03); border: 1px solid rgba(107,107,107,0.5);
+      border-radius: 6px; padding: 12px; margin-bottom: 8px;
+    }
+
+    textarea:focus { border-bottom-color: #00C8A4; outline: none; }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: #424242; }
+    ::-webkit-scrollbar-thumb { background: #6B6B6B; border-radius: 3px; }
+
+    /* ── Mobile ── */
+    @media (max-width: 768px) {
+      aside { display: none !important; }
+      .workspace-label { display: none !important; }
+      #main-scroll { padding: 20px 16px !important; }
+
+      /* Step 3: stack editor then preview */
+      #step3-layout { flex-direction: column !important; }
+      #phone-preview-wrap { position: static !important; align-self: center !important; margin-top: 8px; }
+
+      /* Step 4 stats: keep 3-col but tighten */
+      #stats-grid { gap: 6px !important; }
+      #stats-grid > div { padding: 10px 8px !important; }
+      #stats-grid .stat-num { font-size: 22px !important; }
+
+      /* Step 1 grids on mobile */
+      #purpose-group { grid-template-columns: 1fr !important; }
+      #purpose-group .sel-card[style*="grid-column"] { grid-column: auto !important; }
+      #type-group    { grid-template-columns: 1fr 1fr 1fr !important; }
+
+      /* Audience cards: tighter */
+      .audience-card { padding: 12px !important; }
+
+      /* Channel cards readable */
+      .channel-card { padding: 10px 12px !important; }
+    }
+
+    @media (max-width: 480px) {
+      /* Stats: 1 col on very small screens */
+      #stats-grid { grid-template-columns: 1fr !important; }
+    }
+  </style>
+</head>
+
+<body class="bg-[#424242] text-[#FAFAFA]" style="height:100vh; display:flex; flex-direction:column; overflow:hidden;">
+
+<!-- ── Top Navbar ── -->
+<header style="height:48px; background:#424242; border-bottom:1px solid #6B6B6B; display:flex; align-items:center; padding:0 16px; gap:12px; flex-shrink:0; z-index:20;">
+  <span style="color:#00C8A4; font-size:16px; font-weight:700; letter-spacing:-0.3px;">WEBA</span>
+  <div style="width:1px; height:18px; background:#6B6B6B;"></div>
+  <span style="font-size:13px; color:rgba(250,250,250,0.5);">AI 活動生成器</span>
+  <div style="margin-left:auto; display:flex; align-items:center; gap:12px;">
+    <span class="workspace-label" style="font-size:12px; color:rgba(250,250,250,0.35);">測試工作環境</span>
+    <div style="width:28px; height:28px; border-radius:50%; background:#00A189; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700;">W</div>
+  </div>
+</header>
+
+<div style="display:flex; flex:1; overflow:hidden;">
+
+  <!-- ── Left Sidebar ── -->
+  <aside style="width:128px; background:#535353; border-right:1px solid #6B6B6B; display:flex; flex-direction:column; flex-shrink:0; overflow-y:auto;">
+    <div style="padding:16px 12px 6px;">
+      <span style="font-size:10px; font-weight:500; color:rgba(250,250,250,0.35); text-transform:uppercase; letter-spacing:0.08em;">活動管理</span>
+    </div>
+    <div class="sidebar-item"><span style="font-size:14px;">🎁</span><span>抽獎</span></div>
+    <div class="sidebar-item"><span style="font-size:14px;">📋</span><span>表單</span></div>
+    <div class="sidebar-item"><span style="font-size:14px;">🧠</span><span>心理測驗</span></div>
+    <div class="sidebar-item"><span style="font-size:14px;">📊</span><span>投票</span></div>
+    <div style="padding:16px 12px 6px; margin-top:4px; border-top:1px solid rgba(107,107,107,0.5);">
+      <span style="font-size:10px; font-weight:500; color:rgba(250,250,250,0.35); text-transform:uppercase; letter-spacing:0.08em;">AI 工具</span>
+    </div>
+    <div class="sidebar-item active"><span style="font-size:14px;">✨</span><span>AI 生成</span></div>
+    <div style="padding:16px 12px 6px; margin-top:4px; border-top:1px solid rgba(107,107,107,0.5);">
+      <span style="font-size:10px; font-weight:500; color:rgba(250,250,250,0.35); text-transform:uppercase; letter-spacing:0.08em;">發送</span>
+    </div>
+    <div class="sidebar-item"><span style="font-size:14px;">👥</span><span>受眾</span></div>
+    <div class="sidebar-item"><span style="font-size:14px;">📨</span><span>發送紀錄</span></div>
+    <div class="sidebar-item"><span style="font-size:14px;">📈</span><span>成效分析</span></div>
+  </aside>
+
+  <!-- ── Main Content ── -->
+  <main id="main-scroll" style="flex:1; overflow-y:auto; background:#424242; padding:32px 24px;">
+    <div style="max-width:640px; margin:0 auto;">
+
+      <!-- Page Header -->
+      <div style="margin-bottom:24px;">
+        <div style="font-size:12px; color:rgba(250,250,250,0.35); margin-bottom:6px;">AI 工具 › AI 活動生成器</div>
+        <h1 style="font-size:28px; font-weight:500; color:#FAFAFA; margin:0 0 4px;">AI 活動生成器</h1>
+        <p style="font-size:16px; color:rgba(250,250,250,0.6); margin:0;">描述活動目標，AI 自動規劃受眾、生成內容並試算發送成本</p>
+      </div>
+
+      <!-- Step Indicator -->
+      <div style="display:flex; align-items:flex-start; margin-bottom:24px;" id="stepIndicator"></div>
+
+      <!-- ── Panel 1: 設定活動目標 ── -->
+      <div id="panel-1" class="panel active">
+        <div style="background:#535353; border:1px solid #6B6B6B; border-radius:8px; padding:24px;">
+
+          <!-- Q1: 活動目的（always visible） -->
+          <div id="q1-block">
+            <p style="font-size:16px; font-weight:500; color:#FAFAFA; margin:0 0 12px;">你這次活動主要想達成什麼？</p>
+            <div id="purpose-group" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <div class="sel-card" data-val="回購" onclick="selectOpt(this,'purpose-group')">
+                <span style="font-size:22px; flex-shrink:0;">🔄</span>
+                <span style="font-size:15px; font-weight:500; color:#FAFAFA;">吸引舊客回購</span>
+              </div>
+              <div class="sel-card" data-val="喚回" onclick="selectOpt(this,'purpose-group')">
+                <span style="font-size:22px; flex-shrink:0;">💤</span>
+                <span style="font-size:15px; font-weight:500; color:#FAFAFA;">喚回沉睡客</span>
+              </div>
+              <div class="sel-card" data-val="新品" onclick="selectOpt(this,'purpose-group')">
+                <span style="font-size:22px; flex-shrink:0;">📣</span>
+                <span style="font-size:15px; font-weight:500; color:#FAFAFA;">推廣新品上市</span>
+              </div>
+              <div class="sel-card" data-val="意見" onclick="selectOpt(this,'purpose-group')">
+                <span style="font-size:22px; flex-shrink:0;">💬</span>
+                <span style="font-size:15px; font-weight:500; color:#FAFAFA;">蒐集顧客意見</span>
+              </div>
+              <div class="sel-card" data-val="節慶" onclick="selectOpt(this,'purpose-group')" style="grid-column:1/-1;">
+                <span style="font-size:22px; flex-shrink:0;">🎉</span>
+                <span style="font-size:15px; font-weight:500; color:#FAFAFA;">週年慶 / 節慶活動</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Q2: 動態問題（根據 Q1 生成） -->
+          <div id="q2-block" style="display:none; border-top:1px solid rgba(107,107,107,0.5); margin-top:20px; padding-top:20px;">
+            <p id="q2-label" style="font-size:16px; font-weight:500; color:#FAFAFA; margin:0 0 12px;"></p>
+            <div id="q2-group" style="display:flex; flex-direction:column; gap:8px;"></div>
+          </div>
+
+          <!-- Q3: 活動類型（根據 Q1+Q2 AI 推薦） -->
+          <div id="q3-block" style="display:none; border-top:1px solid rgba(107,107,107,0.5); margin-top:20px; padding-top:20px;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">
+              <p style="font-size:16px; font-weight:500; color:#FAFAFA; margin:0;">適合的活動類型</p>
+              <span style="font-size:12px; background:rgba(0,200,164,0.15); color:#00C8A4; padding:2px 8px; border-radius:4px; border:1px solid rgba(0,200,164,0.3);">AI 推薦</span>
+            </div>
+            <div id="type-group" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;"></div>
+          </div>
+
+        </div>
+        <button id="step1-cta" onclick="goTo(2)" class="weba-btn-primary"
+          style="margin-top:14px; width:100%; padding:13px; border-radius:5px; font-size:16px; font-weight:500; border:none; cursor:pointer; opacity:0.4; pointer-events:none;">
+          分析需求，推薦受眾 →
+        </button>
+      </div>
+
+      <!-- ── Panel 2: 選擇受眾 ── -->
+      <div id="panel-2" class="panel">
+        <button onclick="goTo(1)"
+          style="font-size:13px; color:rgba(250,250,250,0.45); background:none; border:none; cursor:pointer; padding:0; margin-bottom:16px;"
+          onmouseover="this.style.color='rgba(250,250,250,0.75)'" onmouseout="this.style.color='rgba(250,250,250,0.45)'">← 返回</button>
+
+        <div style="background:#535353; border:1px solid #6B6B6B; border-radius:8px; padding:24px;">
+          <p style="font-size:18px; font-weight:500; color:#FAFAFA; margin:0 0 4px;">AI 推薦以下受眾</p>
+          <p style="font-size:15px; color:rgba(250,250,250,0.6); margin:0 0 20px;">根據活動目標分析，選擇最能產生轉換的受眾（可多選）</p>
+
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div class="audience-card selected" style="border-radius:8px; padding:16px;" onclick="toggleAudience(this)" data-id="a" data-count="1240">
+              <div style="display:flex; align-items:flex-start; gap:12px;">
+                <input type="checkbox" checked style="margin-top:3px; accent-color:#00C8A4; cursor:pointer; width:16px; height:16px;" onclick="event.stopPropagation(); toggleAudience(this.closest('.audience-card'))">
+                <div style="flex:1; min-width:0;">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                    <span style="font-size:16px; font-weight:500; color:#FAFAFA;">忠實回購顧客（近 3 個月有消費）</span>
+                    <span style="font-size:12px; font-weight:500; color:#00C8A4; border:1px solid rgba(0,200,164,0.4); padding:2px 8px; border-radius:4px; background:rgba(0,200,164,0.08);">匹配度 93%</span>
+                  </div>
+                  <p style="font-size:13px; color:rgba(250,250,250,0.45); margin:5px 0 4px;">平均消費頻率 2.3 次 / 月，開信率 44%</p>
+                  <p style="font-size:14px; font-weight:500; color:#00C8A4; margin:0;">預估人數：1,240 人</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="audience-card selected" style="border-radius:8px; padding:16px;" onclick="toggleAudience(this)" data-id="b" data-count="856">
+              <div style="display:flex; align-items:flex-start; gap:12px;">
+                <input type="checkbox" checked style="margin-top:3px; accent-color:#00C8A4; cursor:pointer; width:16px; height:16px;" onclick="event.stopPropagation(); toggleAudience(this.closest('.audience-card'))">
+                <div style="flex:1; min-width:0;">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                    <span style="font-size:16px; font-weight:500; color:#FAFAFA;">加入會員但 90 天未消費</span>
+                    <span style="font-size:12px; font-weight:500; color:#00C8A4; border:1px solid rgba(0,200,164,0.4); padding:2px 8px; border-radius:4px; background:rgba(0,200,164,0.08);">匹配度 87%</span>
+                  </div>
+                  <p style="font-size:13px; color:rgba(250,250,250,0.45); margin:5px 0 4px;">有購買意願，透過活動可有效喚回</p>
+                  <p style="font-size:14px; font-weight:500; color:#00C8A4; margin:0;">預估人數：856 人</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="audience-card" style="border-radius:8px; padding:16px;" onclick="toggleAudience(this)" data-id="c" data-count="2103">
+              <div style="display:flex; align-items:flex-start; gap:12px;">
+                <input type="checkbox" style="margin-top:3px; accent-color:#00C8A4; cursor:pointer; width:16px; height:16px;" onclick="event.stopPropagation(); toggleAudience(this.closest('.audience-card'))">
+                <div style="flex:1; min-width:0;">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                    <span style="font-size:16px; font-weight:500; color:#FAFAFA;">曾參與門市活動的新客</span>
+                    <span style="font-size:12px; color:rgba(250,250,250,0.4); border:1px solid #6B6B6B; padding:2px 8px; border-radius:4px;">匹配度 79%</span>
+                  </div>
+                  <p style="font-size:13px; color:rgba(250,250,250,0.45); margin:5px 0 4px;">互動意願高，尚未形成穩定回購習慣</p>
+                  <p style="font-size:14px; font-weight:500; color:#00C8A4; margin:0;">預估人數：2,103 人</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top:10px; background:#535353; border:1px solid #6B6B6B; border-radius:8px; padding:16px; display:flex; align-items:center; justify-content:space-between;">
+          <div>
+            <p style="font-size:14px; color:rgba(250,250,250,0.45); margin:0 0 2px;">已選受眾</p>
+            <p style="font-size:26px; font-weight:500; color:#00C8A4; margin:0;" id="totalCount">2,096 人</p>
+          </div>
+          <button onclick="goTo(3)" class="weba-btn-primary"
+            style="padding:11px 22px; border-radius:5px; font-size:16px; font-weight:500; border:none; cursor:pointer;">
+            確認受眾，開始生成 →
+          </button>
+        </div>
+      </div>
+
+      <!-- ── Panel 3: 生成專案 ── -->
+      <div id="panel-3" class="panel">
+
+        <!-- Loading -->
+        <div id="loading-state" style="text-align:center; padding:80px 0;">
+          <div style="display:flex; justify-content:center; gap:8px; margin-bottom:20px;">
+            <div class="loading-dot" style="width:10px; height:10px; border-radius:50%; background:#00C8A4;"></div>
+            <div class="loading-dot" style="width:10px; height:10px; border-radius:50%; background:#00C8A4;"></div>
+            <div class="loading-dot" style="width:10px; height:10px; border-radius:50%; background:#00C8A4;"></div>
+          </div>
+          <p style="font-size:16px; font-weight:500; color:#FAFAFA; margin:0 0 4px;" id="loading-text">分析需求中...</p>
+          <p style="font-size:13px; color:rgba(250,250,250,0.45); margin:0;">請稍候</p>
+        </div>
+
+        <!-- Result (editor + phone preview) -->
+        <div id="result-state" style="display:none;">
+          <p style="font-size:14px; color:rgba(250,250,250,0.4); margin:0 0 16px;">
+            ✏️ 點擊任何欄位即可直接編輯，右側預覽即時更新
+          </p>
+
+          <div id="step3-layout" style="display:flex; gap:16px; align-items:flex-start;">
+
+            <!-- Dynamic editor (left) -->
+            <div id="campaign-editor" style="flex:1; display:flex; flex-direction:column; gap:10px; min-width:0;"></div>
+
+            <!-- Phone preview (right, sticky) -->
+            <div id="phone-preview-wrap" style="flex-shrink:0; align-self:flex-start; position:sticky; top:0;">
+              <p style="font-size:11px; color:rgba(250,250,250,0.35); margin:0 0 8px; text-align:center;">參與者預覽</p>
+              <div style="width:176px; border:2px solid #6B6B6B; border-radius:22px; overflow:hidden; box-shadow:0 20px 40px rgba(0,0,0,0.4);">
+                <div id="phone-header" style="background:#00A189; padding:16px 14px 20px;">
+                  <div id="phone-icon" style="width:34px; height:34px; background:rgba(255,255,255,0.18); border-radius:7px; margin-bottom:8px; display:flex; align-items:center; justify-content:center; font-size:15px;">🎁</div>
+                  <p id="phone-title" style="color:#FAFAFA; font-size:12px; font-weight:600; line-height:1.4; margin:0;"></p>
+                  <p style="color:rgba(255,255,255,0.55); font-size:9px; margin:5px 0 0;">截止：2025 / 08 / 31</p>
+                </div>
+                <div id="phone-body" style="background:#535353; padding:12px;"></div>
+              </div>
+            </div>
+
+          </div>
+
+          <button onclick="goTo(4)" class="weba-btn-primary"
+            style="margin-top:16px; width:100%; padding:13px; border-radius:5px; font-size:16px; font-weight:500; border:none; cursor:pointer;">
+            下一步：設定發送與試算 →
+          </button>
+        </div>
+      </div>
+
+      <!-- ── Panel 4: 發送試算 ── -->
+      <div id="panel-4" class="panel">
+        <button onclick="goTo(3)"
+          style="font-size:13px; color:rgba(250,250,250,0.45); background:none; border:none; cursor:pointer; padding:0; margin-bottom:16px;"
+          onmouseover="this.style.color='rgba(250,250,250,0.75)'" onmouseout="this.style.color='rgba(250,250,250,0.45)'">← 返回</button>
+
+        <div id="stats-grid" style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:12px;">
+          <div style="background:#535353; border:1px solid #6B6B6B; border-radius:8px; padding:16px; text-align:center;">
+            <p style="font-size:13px; color:rgba(250,250,250,0.45); margin:0 0 4px;">發送人數</p>
+            <p class="stat-num" style="font-size:26px; font-weight:500; color:#FAFAFA; margin:0;" id="sendCount">2,096</p>
+            <p style="font-size:13px; color:rgba(250,250,250,0.35); margin:2px 0 0;">人</p>
+          </div>
+          <div style="background:#535353; border:1px solid #6B6B6B; border-radius:8px; padding:16px; text-align:center;">
+            <p style="font-size:13px; color:rgba(250,250,250,0.45); margin:0 0 4px;">預估抵達率</p>
+            <p class="stat-num" style="font-size:26px; font-weight:500; color:#00C8A4; margin:0;">78%</p>
+            <p style="font-size:13px; color:rgba(250,250,250,0.35); margin:2px 0 0;" id="arrivedCount">約 1,635 人</p>
+          </div>
+          <div style="background:#535353; border:1px solid #6B6B6B; border-radius:8px; padding:16px; text-align:center;">
+            <p style="font-size:13px; color:rgba(250,250,250,0.45); margin:0 0 4px;">預估開信率</p>
+            <p class="stat-num" style="font-size:26px; font-weight:500; color:#00C8A4; margin:0;">42%</p>
+            <p style="font-size:13px; color:rgba(250,250,250,0.35); margin:2px 0 0;" id="openedCount">約 687 人</p>
+          </div>
+        </div>
+
+        <div style="background:#535353; border:1px solid #6B6B6B; border-radius:8px; padding:20px; margin-bottom:10px;">
+          <p style="font-size:16px; font-weight:500; color:#FAFAFA; margin:0 0 12px;">
+            發送管道
+            <span style="font-size:13px; color:rgba(250,250,250,0.4); font-weight:400; margin-left:6px;">可多選</span>
+          </p>
+          <div style="display:flex; flex-direction:column; gap:8px;" id="channel-list">
+
+            <div class="channel-card selected" onclick="toggleChannel(this)" data-cost="1" data-ch="email">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <div class="ch-check"><span class="ch-tick" style="color:#00C8A4; font-size:10px; font-weight:700; line-height:1;">✓</span></div>
+                <span style="font-size:15px;">✉️</span>
+                <div style="flex:1;">
+                  <span style="font-size:15px; font-weight:500; color:#FAFAFA;">Email</span>
+                  <span style="font-size:13px; color:rgba(250,250,250,0.4); margin-left:6px;">電子郵件</span>
+                </div>
+                <span style="font-size:13px; color:rgba(250,250,250,0.4); flex-shrink:0;">1 pt / 人</span>
+              </div>
+            </div>
+
+            <div class="channel-card" onclick="toggleChannel(this)" data-cost="1" data-ch="line">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <div class="ch-check"><span class="ch-tick" style="display:none; color:#00C8A4; font-size:10px; font-weight:700; line-height:1;">✓</span></div>
+                <span style="font-size:17px;">💬</span>
+                <div style="flex:1;">
+                  <span style="font-size:15px; font-weight:500; color:#FAFAFA;">LINE</span>
+                  <span style="font-size:13px; color:rgba(250,250,250,0.4); margin-left:6px;">LINE 官方帳號推播</span>
+                </div>
+                <span style="font-size:13px; color:rgba(250,250,250,0.4); flex-shrink:0;">1 pt / 人</span>
+              </div>
+            </div>
+
+            <div class="channel-card" onclick="toggleChannel(this)" data-cost="3" data-ch="sms">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <div class="ch-check"><span class="ch-tick" style="display:none; color:#00C8A4; font-size:10px; font-weight:700; line-height:1;">✓</span></div>
+                <span style="font-size:17px;">📱</span>
+                <div style="flex:1;">
+                  <span style="font-size:15px; font-weight:500; color:#FAFAFA;">SMS</span>
+                  <span style="font-size:13px; color:rgba(250,250,250,0.4); margin-left:6px;">簡訊直發手機</span>
+                </div>
+                <span style="font-size:13px; color:rgba(250,250,250,0.4); flex-shrink:0;">3 pt / 人</span>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ── 訊息內容 ── -->
+        <div id="msg-section" style="background:#535353; border:1px solid #6B6B6B; border-radius:8px; padding:20px; margin-bottom:10px;">
+          <p style="font-size:14px; font-weight:500; color:#FAFAFA; margin:0 0 14px;">訊息內容</p>
+
+          <!-- Tabs -->
+          <div style="display:flex; border-bottom:1px solid #6B6B6B; margin-bottom:16px;">
+            <button class="msg-tab active" data-ch="email" onclick="switchMsgTab('email')">✉️ Email</button>
+            <button class="msg-tab" data-ch="line" style="display:none;" onclick="switchMsgTab('line')">💬 LINE</button>
+            <button class="msg-tab" data-ch="sms" style="display:none;" onclick="switchMsgTab('sms')">📱 SMS</button>
+          </div>
+
+          <!-- Email editor -->
+          <div id="msg-email" class="msg-panel active">
+            <div style="margin-bottom:12px;">
+              <p class="section-label">主旨</p>
+              <input class="inline-input" id="email-subject" style="font-size:15px; font-weight:500;"
+                value="【品牌週年慶】舊客專屬抽獎開跑，千元購物金等你拿 🎁">
+            </div>
+            <div style="margin-bottom:12px;">
+              <p class="section-label">預覽文字</p>
+              <input class="inline-input" id="email-preview" style="font-size:15px;"
+                value="感謝您長期支持，點擊立即參加，獎品數量有限！">
+            </div>
+            <div>
+              <p class="section-label">內文</p>
+              <textarea class="inline-input" rows="6" style="font-size:15px; line-height:1.8;">親愛的會員您好，
+
+感謝您長期支持！本次週年慶感謝祭限時抽獎現正開放，完成簡單步驟即可參加，獎品包含 $1,000 購物金、品牌聯名禮盒等豐富好禮。
+
+➡️ 立即參加：[活動連結]
+
+活動截止日期：2026 / 05 / 31
+如有任何問題，歡迎聯絡我們的客服團隊。</textarea>
+            </div>
+          </div>
+
+          <!-- LINE editor -->
+          <div id="msg-line" class="msg-panel">
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <p class="section-label" style="margin:0;">推播訊息</p>
+                <span id="line-count" style="font-size:13px; color:rgba(250,250,250,0.4);">0 / 500</span>
+              </div>
+              <textarea class="inline-input" id="line-body" rows="5" style="font-size:15px; line-height:1.8;"
+                oninput="updateCount('line-body','line-count',500)">【品牌週年慶】感謝您的長期支持 🎁
+
+舊客專屬抽獎現正開放，千元購物金、聯名禮盒等好禮等著您！
+
+👉 立即參加：[活動連結]
+
+活動截止：2026 / 05 / 31</textarea>
+              <p style="font-size:13px; color:rgba(250,250,250,0.35); margin:6px 0 0;">LINE 官方帳號推播，每封 1 pt</p>
+            </div>
+          </div>
+
+          <!-- SMS editor -->
+          <div id="msg-sms" class="msg-panel">
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <p class="section-label" style="margin:0;">簡訊內容</p>
+                <span id="sms-count" style="font-size:13px; color:rgba(250,250,250,0.4);">0 / 70</span>
+              </div>
+              <textarea class="inline-input" id="sms-body" rows="3" style="font-size:15px; line-height:1.8;"
+                oninput="updateCount('sms-body','sms-count',70)">【品牌】週年慶抽獎開跑！舊客專屬好禮，立即參加 >> [連結] 05/31止</textarea>
+              <p style="font-size:13px; color:rgba(250,250,250,0.35); margin:6px 0 0;">中文簡訊每則上限 70 字，超過將拆為多則計費</p>
+            </div>
+          </div>
+        </div>
+
+        <div style="background:#535353; border:1px solid #6B6B6B; border-radius:8px; padding:20px; margin-bottom:16px;">
+          <p style="font-size:16px; font-weight:500; color:#FAFAFA; margin:0 0 16px;">點數試算</p>
+          <div style="display:flex; flex-direction:column; gap:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:15px; color:rgba(250,250,250,0.6);" id="points-cost-label">所需點數（每人 1 點）</span>
+              <span style="font-size:16px; font-weight:500; color:#FAFAFA;" id="pointsNeeded">2,096 點</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:15px; color:rgba(250,250,250,0.6);">目前剩餘點數</span>
+              <span style="font-size:16px; font-weight:500; color:#54C947;">5,000 點</span>
+            </div>
+            <div style="border-top:1px solid #6B6B6B; padding-top:14px; display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:15px; color:rgba(250,250,250,0.6);">發送後剩餘</span>
+              <span style="font-size:18px; font-weight:500; color:#FAFAFA;" id="pointsAfter">2,904 點</span>
+            </div>
+          </div>
+        </div>
+
+        <button id="send-btn" onclick="handleSend()" class="weba-btn-primary"
+          style="width:100%; padding:14px; border-radius:5px; font-size:16px; font-weight:500; border:none; cursor:pointer;">
+          確認發送活動
+        </button>
+        <p style="text-align:center; font-size:13px; color:rgba(250,250,250,0.35); margin:8px 0 0;">
+          發送後將扣除 <span id="pointsDeduct">2,096</span> 點
+        </p>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<!-- Success Toast -->
+<div id="successToast" style="display:none; position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#535353; border:1px solid #6B6B6B; color:#FAFAFA; padding:12px 20px; border-radius:8px; font-size:14px; font-weight:500; z-index:50; box-shadow:0 20px 25px -5px rgba(0,0,0,0.4); white-space:nowrap;">
+  <span style="color:#54C947; margin-right:8px;">✓</span> 活動已成功發送！
+</div>
+
+<script>
+// ── Constants ──────────────────────────────────────────────────────────────
+
+const STEPS         = ['輸入需求', '選擇受眾', '生成專案', '發送試算'];
+const LOADING_TEXTS = ['分析需求中...', '規劃活動結構...', '生成活動內容...', '完成！'];
+
+const CAMPAIGN_DEFAULTS = {
+  '抽獎': {
+    icon: '🎁', ctaLabel: '立即參加抽獎',
+    title: '週年慶感謝祭，舊客專屬抽獎',
+    description: '感謝您長期支持！完成簡單步驟即可參加抽獎，獎品包含千元購物金、限定商品禮盒等好禮，數量有限！',
+    fields: [
+      { id:'fl-1', name:'姓名',         required:true  },
+      { id:'fl-2', name:'會員手機號碼', required:true  },
+      { id:'fl-3', name:'Email',        required:false },
+    ],
+    prizes: [
+      { id:'pr-1', emoji:'🥇', name:'$1,000 購物金',  count:1  },
+      { id:'pr-2', emoji:'🥈', name:'品牌聯名禮盒',   count:3  },
+      { id:'pr-3', emoji:'🥉', name:'$100 折扣券 ×3', count:20 },
+    ],
+  },
+  '表單': {
+    icon: '📋', ctaLabel: '送出回饋',
+    title: '新品試用體驗回饋問卷',
+    description: '感謝您的試用！您的意見將直接影響我們的商品優化方向，全程約 2 分鐘，完成即享 9 折優惠券。',
+    fields: [
+      { id:'fl-1', name:'姓名',                required:true  },
+      { id:'fl-2', name:'會員手機號碼',        required:true  },
+      { id:'fl-3', name:'整體滿意度（1–5 分）', required:true  },
+      { id:'fl-4', name:'最喜歡的產品特點',    required:false },
+      { id:'fl-5', name:'希望改善的地方',      required:false },
+    ],
+  },
+  '心理測驗': {
+    icon: '🧠', ctaLabel: '下一題 →',
+    title: '你是哪種購物風格？',
+    description: '回答幾個問題，找出最適合你的購物風格，並解鎖專屬推薦商品！',
+    questions: [
+      { id:'qb-1', text:'進門市後你第一個做什麼？', options:['直奔目標商品','先逛一圈再決定','看促銷標籤','跟著感覺走'] },
+      { id:'qb-2', text:'看到新品你會怎麼做？',     options:['馬上入手','加入願望清單','等特價再買','先看評價再說'] },
+      { id:'qb-3', text:'決定購買的主要原因是？',   options:['品質好用','剛好有需求','價格划算','朋友推薦'] },
+    ],
+    results: [
+      { id:'rs-1', name:'計畫型購物達人', desc:'你購物前都做足功課，品質與實用性是你的首要考量。' },
+      { id:'rs-2', name:'衝動型驚喜買家', desc:'你跟著感覺走，常常挖到意外好物！'                 },
+      { id:'rs-3', name:'精打細算省錢王', desc:'你對促銷敏感，總能在對的時間買到最划算的商品。'   },
+    ],
+  },
+};
+
+// ── Guided Q2 data ─────────────────────────────────────────────────────────
+
+const GUIDED_Q2 = {
+  '回購': {
+    q: '想用什麼方式激勵顧客回購？',
+    opts: [
+      { val:'優惠', icon:'💰', label:'優惠誘因',      sub:'折扣券、贈品、限時特價' },
+      { val:'互動', icon:'🎮', label:'趣味互動',      sub:'小遊戲、測驗吸引參與' },
+      { val:'意見', icon:'📝', label:'蒐集需求',      sub:'問卷了解偏好再精準推薦' },
+    ],
+  },
+  '喚回': {
+    q: '這批顧客距上次消費大約多久？',
+    opts: [
+      { val:'中',   icon:'⏱', label:'3–6 個月',     sub:'仍有品牌記憶，優惠即可喚回' },
+      { val:'長',   icon:'📅', label:'6–12 個月',    sub:'需更強吸引力，建議重獎' },
+      { val:'久',   icon:'🗓', label:'超過一年',      sub:'建議用測驗重新建立品牌連結' },
+    ],
+  },
+  '新品': {
+    q: '你期望顧客採取什麼行動？',
+    opts: [
+      { val:'購買', icon:'🛒', label:'引導立即購買',  sub:'搭配折扣或贈品降低猶豫' },
+      { val:'試用', icon:'🧪', label:'試用並留下評價', sub:'問卷蒐集使用心得' },
+      { val:'分享', icon:'📢', label:'分享擴散',      sub:'互動活動帶動社群討論' },
+    ],
+  },
+  '意見': {
+    q: '主要想了解哪方面的顧客意見？',
+    opts: [
+      { val:'商品', icon:'📦', label:'商品滿意度',    sub:'品質、包裝、性價比' },
+      { val:'服務', icon:'🤝', label:'門市服務體驗',  sub:'接待、結帳、退換貨' },
+      { val:'需求', icon:'🔍', label:'未來需求偏好',  sub:'想買什麼、缺少什麼' },
+    ],
+  },
+  '節慶': {
+    q: '這次活動主要想帶給顧客什麼感受？',
+    opts: [
+      { val:'驚喜', icon:'🎁', label:'抽獎驚喜',      sub:'獎品吸引大量參與' },
+      { val:'互動', icon:'🎮', label:'趣味互動',      sub:'測驗或遊戲加深品牌印象' },
+      { val:'回饋', icon:'💝', label:'感謝回饋',      sub:'傳達品牌對顧客的心意' },
+    ],
+  },
+};
+
+const TYPE_RECOMMEND = {
+  '回購_優惠':'抽獎',  '回購_互動':'心理測驗', '回購_意見':'表單',
+  '喚回_中':  '抽獎',  '喚回_長':  '抽獎',     '喚回_久':  '心理測驗',
+  '新品_購買':'抽獎',  '新品_試用':'表單',      '新品_分享':'心理測驗',
+  '意見_商品':'表單',  '意見_服務':'表單',      '意見_需求':'表單',
+  '節慶_驚喜':'抽獎',  '節慶_互動':'心理測驗',  '節慶_回饋':'表單',
+};
+
+// ── State ──────────────────────────────────────────────────────────────────
+
+let currentStep          = 1;
+let selectedAudiences    = { a:1240, b:856 };
+let selectedCampaignType = '抽獎';
+let selectedPurpose      = '';
+let selectedQ2           = '';
+let flCtr = 10, prCtr = 10, qCtr = 10, optCtr = 100, rsCtr = 10;
+
+// ── Step indicator ─────────────────────────────────────────────────────────
+
+function renderSteps() {
+  document.getElementById('stepIndicator').innerHTML = STEPS.map((label, i) => {
+    const n = i + 1, done = n < currentStep, active = n === currentStep;
+    const dotBg    = (done || active) ? '#00C8A4' : '#626262';
+    const dotBdr   = (done || active) ? '#00C8A4' : '#6B6B6B';
+    const ring     = active ? 'box-shadow:0 0 0 3px rgba(0,200,164,0.18);' : '';
+    const lineClr  = done ? '#00C8A4' : '#6B6B6B';
+    const lblClr   = active ? '#00C8A4' : 'rgba(250,250,250,0.35)';
+    const lblWt    = active ? '500' : '400';
+    return `
+      <div style="display:flex;align-items:flex-start;${i < STEPS.length-1 ? 'flex:1;' : ''}">
+        <div style="display:flex;flex-direction:column;align-items:center;">
+          <div style="width:26px;height:26px;border-radius:50%;background:${dotBg};border:1.5px solid ${dotBdr};${ring}display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#FAFAFA;transition:all 0.3s cubic-bezier(0.4,0,0.2,1);">
+            ${done ? '✓' : n}
+          </div>
+          <span style="font-size:11px;color:${lblClr};font-weight:${lblWt};margin-top:4px;white-space:nowrap;">${label}</span>
+        </div>
+        ${i < STEPS.length-1 ? `<div style="flex:1;height:1.5px;background:${lineClr};margin:12px 8px 0;transition:background-color 0.3s;"></div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+// ── Navigation ─────────────────────────────────────────────────────────────
+
+function goTo(step) {
+  document.getElementById('panel-' + currentStep).classList.remove('active');
+  currentStep = step;
+  const panel = document.getElementById('panel-' + currentStep);
+  panel.classList.add('active', 'fade-up');
+  setTimeout(() => panel.classList.remove('fade-up'), 350);
+  renderSteps();
+  document.getElementById('main-scroll').scrollTo({ top:0, behavior:'smooth' });
+  if (step === 3) startGenerating();
+  if (step === 4) updateSendCalc();
+}
+
+// ── Step 1 helpers ─────────────────────────────────────────────────────────
+
+function revealBlock(id) {
+  const el = document.getElementById(id);
+  el.style.display = 'block';
+  el.classList.remove('fade-up');
+  void el.offsetWidth;
+  el.classList.add('fade-up');
+  setTimeout(() => el.classList.remove('fade-up'), 350);
+  setTimeout(() => el.scrollIntoView({ behavior:'smooth', block:'nearest' }), 60);
+}
+
+function renderQ2(purpose) {
+  const data = GUIDED_Q2[purpose];
+  if (!data) return;
+  document.getElementById('q2-label').textContent = data.q;
+  document.getElementById('q2-group').innerHTML = data.opts.map(o => `
+    <div class="sel-card" data-val="${o.val}" onclick="selectOpt(this,'q2-group')">
+      <span style="font-size:22px;flex-shrink:0;">${o.icon}</span>
+      <div>
+        <div style="font-size:15px;font-weight:500;color:#FAFAFA;">${o.label}</div>
+        <div style="font-size:12px;color:rgba(250,250,250,0.45);margin-top:3px;">${o.sub}</div>
+      </div>
+    </div>`).join('');
+  revealBlock('q2-block');
+}
+
+function renderQ3(purpose, q2val) {
+  const recommended = TYPE_RECOMMEND[purpose + '_' + q2val] || '抽獎';
+  selectedCampaignType = recommended;
+  const TYPES = [
+    { val:'抽獎',    icon:'🎁' },
+    { val:'表單',    icon:'📋' },
+    { val:'心理測驗', icon:'🧠' },
+  ];
+  document.getElementById('type-group').innerHTML = TYPES.map(t => `
+    <div class="sel-card${t.val === recommended ? ' selected' : ''}" data-val="${t.val}"
+         onclick="selectOpt(this,'type-group')"
+         style="flex-direction:column;align-items:center;padding:16px 8px;position:relative;">
+      ${t.val === recommended ? '<span style="position:absolute;top:6px;right:6px;font-size:11px;background:rgba(0,200,164,0.18);color:#00C8A4;padding:1px 7px;border-radius:3px;border:1px solid rgba(0,200,164,0.3);">推薦</span>' : ''}
+      <span style="font-size:26px;">${t.icon}</span>
+      <span style="font-size:15px;font-weight:500;color:#FAFAFA;margin-top:6px;">${t.val}</span>
+    </div>`).join('');
+  revealBlock('q3-block');
+  // unlock CTA
+  const btn = document.getElementById('step1-cta');
+  btn.style.opacity = '1';
+  btn.style.pointerEvents = 'auto';
+}
+
+function selectOpt(el, groupId) {
+  document.querySelectorAll(`#${groupId} .sel-card`).forEach(c => c.classList.remove('selected'));
+  el.classList.add('selected');
+
+  if (groupId === 'purpose-group') {
+    selectedPurpose = el.dataset.val;
+    selectedQ2 = '';
+    selectedCampaignType = '抽獎';
+    // reset Q2 & Q3
+    document.getElementById('q2-block').style.display = 'none';
+    document.getElementById('q3-block').style.display = 'none';
+    const btn = document.getElementById('step1-cta');
+    btn.style.opacity = '0.4'; btn.style.pointerEvents = 'none';
+    renderQ2(selectedPurpose);
+
+  } else if (groupId === 'q2-group') {
+    selectedQ2 = el.dataset.val;
+    document.getElementById('q3-block').style.display = 'none';
+    renderQ3(selectedPurpose, selectedQ2);
+
+  } else if (groupId === 'type-group') {
+    selectedCampaignType = el.dataset.val;
+  }
+}
+
+// ── Step 2 helpers ─────────────────────────────────────────────────────────
+
+function toggleAudience(card) {
+  const id = card.dataset.id, count = parseInt(card.dataset.count);
+  const cb = card.querySelector('input[type=checkbox]');
+  if (selectedAudiences[id] !== undefined) {
+    delete selectedAudiences[id]; card.classList.remove('selected'); cb.checked = false;
+  } else {
+    selectedAudiences[id] = count; card.classList.add('selected'); cb.checked = true;
+  }
+  updateTotal();
+}
+
+function getTotal() { return Object.values(selectedAudiences).reduce((a,b) => a+b, 0); }
+function updateTotal() { document.getElementById('totalCount').textContent = getTotal().toLocaleString() + ' 人'; }
+
+// ── Step 3: loading ────────────────────────────────────────────────────────
+
+function startGenerating() {
+  const loadEl = document.getElementById('loading-state');
+  const resEl  = document.getElementById('result-state');
+  const textEl = document.getElementById('loading-text');
+  loadEl.style.display = 'block';
+  resEl.style.display  = 'none';
+
+  let i = 0;
+  const tick = setInterval(() => {
+    if (i < LOADING_TEXTS.length) { textEl.textContent = LOADING_TEXTS[i++]; }
+    else {
+      clearInterval(tick);
+      loadEl.style.display = 'none';
+      resEl.style.display  = 'block';
+      resEl.classList.add('fade-up');
+      setTimeout(() => resEl.classList.remove('fade-up'), 350);
+      renderStep3();
+    }
+  }, 650);
+}
+
+// ── Step 3: builder helpers ────────────────────────────────────────────────
+
+function fieldRow(f) {
+  const dotClr = f.required ? '#00C8A4' : '#6B6B6B';
+  return `<div class="list-row" id="${f.id}">
+    <span style="width:6px;height:6px;border-radius:50%;background:${dotClr};flex-shrink:0;" class="field-dot"></span>
+    <input class="inline-input" style="flex:1;font-size:13px;" value="${f.name}" oninput="syncPreview()">
+    <span class="req-badge ${f.required ? 'on' : 'off'}" onclick="toggleReq(this)">${f.required ? '必填' : '選填'}</span>
+    <button class="row-del" onclick="this.closest('.list-row').remove();syncPreview()">✕</button>
+  </div>`;
+}
+
+function prizeRow(p) {
+  return `<div class="list-row" id="${p.id}">
+    <span style="font-size:13px;flex-shrink:0;">${p.emoji}</span>
+    <input class="inline-input" style="flex:2;font-size:13px;" value="${p.name}">
+    <span style="font-size:11px;color:rgba(250,250,250,0.35);flex-shrink:0;">×</span>
+    <input class="inline-input" style="width:36px;text-align:center;font-size:13px;" type="number" value="${p.count}" min="1">
+    <span style="font-size:11px;color:rgba(250,250,250,0.35);flex-shrink:0;">份</span>
+    <button class="row-del" onclick="this.closest('.list-row').remove()">✕</button>
+  </div>`;
+}
+
+function questionBlock(q, num) {
+  const opts = q.options.map((o, idx) =>
+    `<div class="list-row" id="${q.id}-o${idx}">
+      <span class="opt-dot"></span>
+      <input class="inline-input" style="flex:1;font-size:12px;" value="${o}" oninput="syncPreview()">
+      <button class="row-del" onclick="this.closest('.list-row').remove();syncPreview()">✕</button>
+    </div>`
+  ).join('');
+  return `<div class="question-block" id="${q.id}">
+    <div class="list-row" style="align-items:flex-start;margin-bottom:8px;">
+      <span style="font-size:11px;font-weight:600;color:#00C8A4;flex-shrink:0;padding-top:4px;min-width:22px;">Q${num}</span>
+      <textarea class="inline-input" style="flex:1;font-size:13px;font-weight:500;line-height:1.5;" rows="2" oninput="syncPreview()">${q.text}</textarea>
+      <button class="row-del" style="opacity:1;align-self:flex-start;" onclick="document.getElementById('${q.id}').remove();renumberQuestions();syncPreview()">✕</button>
+    </div>
+    <div id="${q.id}-opts" style="margin-left:22px;display:flex;flex-direction:column;gap:3px;">
+      ${opts}
+      <button class="add-btn" style="font-size:11px;margin-top:2px;" onclick="addOption('${q.id}-opts')">＋ 新增選項</button>
+    </div>
+  </div>`;
+}
+
+function resultRow(r) {
+  return `<div class="list-row" style="align-items:flex-start;padding:8px 6px;" id="${r.id}">
+    <div style="flex:1;display:flex;flex-direction:column;gap:4px;">
+      <input class="inline-input" style="font-size:13px;font-weight:500;" value="${r.name}">
+      <input class="inline-input" style="font-size:12px;color:rgba(250,250,250,0.6);" value="${r.desc}">
+    </div>
+    <button class="row-del" style="opacity:1;align-self:flex-start;" onclick="this.closest('.list-row').remove()">✕</button>
+  </div>`;
+}
+
+// ── Step 3: render ─────────────────────────────────────────────────────────
+
+function renderStep3() {
+  const type = selectedCampaignType;
+  const d    = CAMPAIGN_DEFAULTS[type];
+
+  let html = `
+    <div class="edit-card">
+      <p class="section-label">活動標題</p>
+      <input class="inline-input" id="f-title" style="font-size:15px;font-weight:500;" value="${d.title}" oninput="syncPreview()">
+    </div>
+    <div class="edit-card">
+      <p class="section-label">活動說明</p>
+      <textarea class="inline-input" id="f-desc" rows="3" style="font-size:13px;line-height:1.6;">${d.description}</textarea>
+    </div>`;
+
+  if (type === '抽獎' || type === '表單') {
+    const label = type === '抽獎' ? '報名欄位' : '表單欄位';
+    html += `
+      <div class="edit-card">
+        <p class="section-label">${label}</p>
+        <div id="fields-list">${d.fields.map(f => fieldRow(f)).join('')}</div>
+        <button class="add-btn" style="margin-top:4px;" onclick="addField()">＋ 新增欄位</button>
+      </div>`;
+    if (type === '抽獎') {
+      html += `
+        <div class="edit-card">
+          <p class="section-label">獎項設定</p>
+          <div id="prizes-list">${d.prizes.map(p => prizeRow(p)).join('')}</div>
+          <button class="add-btn" style="margin-top:4px;" onclick="addPrize()">＋ 新增獎項</button>
+        </div>`;
+    }
+  }
+
+  if (type === '心理測驗') {
+    html += `
+      <div class="edit-card">
+        <p class="section-label">題目</p>
+        <div id="questions-list">${d.questions.map((q,i) => questionBlock(q, i+1)).join('')}</div>
+        <button class="add-btn" onclick="addQuestion()">＋ 新增題目</button>
+      </div>
+      <div class="edit-card">
+        <p class="section-label">測驗結果分類</p>
+        <div id="results-list">${d.results.map(r => resultRow(r)).join('')}</div>
+        <button class="add-btn" style="margin-top:4px;" onclick="addResult()">＋ 新增結果</button>
+      </div>`;
+  }
+
+  document.getElementById('campaign-editor').innerHTML = html;
+
+  // Setup phone
+  document.getElementById('phone-icon').textContent = d.icon;
+  renderPhoneBody(type, d);
+  syncPreview();
+}
+
+// ── Step 3: phone preview ──────────────────────────────────────────────────
+
+function renderPhoneBody(type, d) {
+  const body = document.getElementById('phone-body');
+  if (type === '心理測驗') {
+    const q = d.questions[0];
+    body.innerHTML = `
+      <p id="phone-q-num" style="font-size:9px;color:rgba(250,250,250,0.4);margin:0 0 4px;">Q1 / ${d.questions.length}</p>
+      <p id="phone-q-text" style="font-size:10px;font-weight:600;color:#FAFAFA;margin:0 0 8px;line-height:1.4;">${q.text}</p>
+      <div id="phone-options" style="display:flex;flex-direction:column;gap:4px;margin-bottom:10px;">
+        ${q.options.map(o => `
+          <div style="display:flex;align-items:center;gap:5px;">
+            <div style="width:7px;height:7px;border-radius:50%;border:1.5px solid rgba(250,250,250,0.4);flex-shrink:0;"></div>
+            <span style="font-size:8px;color:rgba(250,250,250,0.7);">${o}</span>
+          </div>`).join('')}
+      </div>
+      <div style="background:#00C8A4;border-radius:4px;padding:7px;text-align:center;">
+        <p style="color:#FAFAFA;font-size:9px;font-weight:600;margin:0;">下一題 →</p>
+      </div>`;
+  } else {
+    const preview = (d.fields || []).slice(0, 3);
+    body.innerHTML = `
+      <div id="phone-fields">${preview.map(f => `
+        <div style="margin-bottom:6px;">
+          <p style="font-size:7px;color:rgba(250,250,250,0.4);margin:0 0 2px;">${f.name}</p>
+          <div style="border:1px solid #6B6B6B;border-radius:4px;padding:4px 7px;font-size:8px;color:rgba(250,250,250,0.2);background:#626262;">輸入${f.name}</div>
+        </div>`).join('')}</div>
+      <div style="background:#00C8A4;border-radius:4px;padding:7px;text-align:center;margin-top:10px;">
+        <p id="phone-cta" style="color:#FAFAFA;font-size:9px;font-weight:600;margin:0;">${d.ctaLabel}</p>
+      </div>`;
+  }
+}
+
+function syncPreview() {
+  const titleEl = document.getElementById('f-title');
+  if (!titleEl) return;
+  const phoneTitle = document.getElementById('phone-title');
+  if (phoneTitle) phoneTitle.textContent = titleEl.value;
+
+  if (selectedCampaignType !== '心理測驗') {
+    const inputs = document.querySelectorAll('#fields-list .list-row input.inline-input');
+    const pf = document.getElementById('phone-fields');
+    if (pf && inputs.length) {
+      pf.innerHTML = Array.from(inputs).slice(0, 3).map(inp => `
+        <div style="margin-bottom:6px;">
+          <p style="font-size:7px;color:rgba(250,250,250,0.4);margin:0 0 2px;">${inp.value || '欄位'}</p>
+          <div style="border:1px solid #6B6B6B;border-radius:4px;padding:4px 7px;font-size:8px;color:rgba(250,250,250,0.2);background:#626262;">輸入${inp.value || '...'}</div>
+        </div>`).join('');
+    }
+  } else {
+    const qBlock = document.querySelector('#questions-list .question-block');
+    if (qBlock) {
+      const qInput = qBlock.querySelector('textarea.inline-input');
+      const opts   = qBlock.querySelectorAll('.opt-dot ~ input.inline-input');
+      if (qInput && document.getElementById('phone-q-text'))
+        document.getElementById('phone-q-text').textContent = qInput.value;
+      if (opts.length && document.getElementById('phone-options'))
+        document.getElementById('phone-options').innerHTML = Array.from(opts).map(o => `
+          <div style="display:flex;align-items:center;gap:5px;">
+            <div style="width:7px;height:7px;border-radius:50%;border:1.5px solid rgba(250,250,250,0.4);flex-shrink:0;"></div>
+            <span style="font-size:8px;color:rgba(250,250,250,0.7);">${o.value}</span>
+          </div>`).join('');
+    }
+  }
+}
+
+// ── Step 3: add / remove helpers ───────────────────────────────────────────
+
+function addField() {
+  const id  = 'fl-' + (++flCtr);
+  const div = document.createElement('div');
+  div.innerHTML = fieldRow({ id, name:'新欄位', required:false });
+  document.getElementById('fields-list').appendChild(div.firstElementChild);
+  syncPreview();
+}
+
+const PRIZE_EMOJIS = ['🥇','🥈','🥉','🏅','⭐','🎖️'];
+function addPrize() {
+  const list  = document.getElementById('prizes-list');
+  const count = list.querySelectorAll('.list-row').length;
+  const emoji = PRIZE_EMOJIS[Math.min(count, PRIZE_EMOJIS.length - 1)];
+  const id    = 'pr-' + (++prCtr);
+  const div   = document.createElement('div');
+  div.innerHTML = prizeRow({ id, emoji, name:'獎項名稱', count:1 });
+  list.appendChild(div.firstElementChild);
+}
+
+function addQuestion() {
+  const list  = document.getElementById('questions-list');
+  const num   = list.querySelectorAll('.question-block').length + 1;
+  const id    = 'qb-' + (++qCtr);
+  const div   = document.createElement('div');
+  div.innerHTML = questionBlock({ id, text:'新題目內容', options:['選項一','選項二'] }, num);
+  // insert before the "add" button (last child)
+  list.appendChild(div.firstElementChild);
+  syncPreview();
+}
+
+function addOption(optsId) {
+  const container = document.getElementById(optsId);
+  const addBtn    = container.querySelector('.add-btn');
+  const id        = 'opt-' + (++optCtr);
+  const div       = document.createElement('div');
+  div.innerHTML = `<div class="list-row" id="${id}">
+    <span class="opt-dot"></span>
+    <input class="inline-input" style="flex:1;font-size:12px;" value="新選項" oninput="syncPreview()">
+    <button class="row-del" onclick="this.closest('.list-row').remove();syncPreview()">✕</button>
+  </div>`;
+  container.insertBefore(div.firstElementChild, addBtn);
+  syncPreview();
+}
+
+function addResult() {
+  const id  = 'rs-' + (++rsCtr);
+  const div = document.createElement('div');
+  div.innerHTML = resultRow({ id, name:'結果名稱', desc:'結果說明文字' });
+  document.getElementById('results-list').appendChild(div.firstElementChild);
+}
+
+function toggleReq(badge) {
+  const on  = badge.classList.contains('on');
+  badge.classList.toggle('on', !on);
+  badge.classList.toggle('off', on);
+  badge.textContent = on ? '選填' : '必填';
+  const dot = badge.closest('.list-row').querySelector('.field-dot');
+  if (dot) dot.style.background = on ? '#6B6B6B' : '#00C8A4';
+  syncPreview();
+}
+
+function renumberQuestions() {
+  document.querySelectorAll('#questions-list .question-block').forEach((block, i) => {
+    const label = block.querySelector('span[style*="color:#00C8A4"]');
+    if (label) label.textContent = 'Q' + (i + 1);
+  });
+}
+
+// ── Step 4 ─────────────────────────────────────────────────────────────────
+
+// Channel cost per person (pt)
+const CHANNEL_RATES = { email: 78, line: 85, sms: 95 };   // 抵達率 %
+const CHANNEL_OPEN  = { email: 42, line: 60, sms: 72 };    // 開啟率 %
+
+function switchMsgTab(ch) {
+  document.querySelectorAll('.msg-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.msg-panel').forEach(p => p.classList.remove('active'));
+  const tab = document.querySelector(`.msg-tab[data-ch="${ch}"]`);
+  const panel = document.getElementById('msg-' + ch);
+  if (tab) tab.classList.add('active');
+  if (panel) panel.classList.add('active');
+}
+
+function updateCount(textareaId, countId, max) {
+  const el = document.getElementById(textareaId);
+  const counter = document.getElementById(countId);
+  if (!el || !counter) return;
+  const len = el.value.length;
+  counter.textContent = len + ' / ' + max;
+  counter.style.color = len > max ? '#FF777E' : len > max * 0.85 ? '#E8C137' : 'rgba(250,250,250,0.4)';
+}
+
+function updateMsgTabs() {
+  const selected = new Set(
+    Array.from(document.querySelectorAll('#channel-list .channel-card.selected'))
+      .map(c => c.dataset.ch)
+  );
+  let firstVisible = null;
+  document.querySelectorAll('.msg-tab').forEach(tab => {
+    const visible = selected.has(tab.dataset.ch);
+    tab.style.display = visible ? 'inline-block' : 'none';
+    if (visible && !firstVisible) firstVisible = tab.dataset.ch;
+  });
+  // if active tab is now hidden, switch to first visible
+  const activeTab = document.querySelector('.msg-tab.active');
+  if (!activeTab || activeTab.style.display === 'none') {
+    if (firstVisible) switchMsgTab(firstVisible);
+  }
+  updateCount('line-body', 'line-count', 500);
+  updateCount('sms-body', 'sms-count', 70);
+}
+
+function toggleChannel(card) {
+  const on   = card.classList.toggle('selected');
+  const tick = card.querySelector('.ch-tick');
+  if (tick) tick.style.display = on ? 'inline' : 'none';
+  recalcPoints();
+  updateMsgTabs();
+}
+
+function getChannelCost() {
+  return Array.from(document.querySelectorAll('#channel-list .channel-card.selected'))
+    .reduce((sum, c) => sum + parseInt(c.dataset.cost || '1'), 0);
+}
+
+function recalcPoints() {
+  const total     = getTotal();
+  const costPer   = getChannelCost();
+  const needed    = total * costPer;
+  const remaining = 5000;
+
+  const label = document.getElementById('points-cost-label');
+  if (label) label.textContent = costPer === 0
+    ? '所需點數（請選擇管道）'
+    : `所需點數（每人 ${costPer} 點）`;
+
+  document.getElementById('pointsNeeded').textContent = needed.toLocaleString() + ' 點';
+  document.getElementById('pointsDeduct').textContent = needed.toLocaleString();
+  const after = remaining - needed;
+  const afterEl = document.getElementById('pointsAfter');
+  afterEl.textContent = after.toLocaleString() + ' 點';
+  afterEl.style.color = after < 0 ? '#FF777E' : '#FAFAFA';
+
+  // Warn if insufficient
+  const sendBtn = document.getElementById('send-btn');
+  if (sendBtn) {
+    if (after < 0) {
+      sendBtn.textContent = '點數不足，前往購買';
+      sendBtn.style.background = '#626262';
+    } else {
+      sendBtn.textContent = '確認發送活動';
+      sendBtn.style.background = '#00C8A4';
+    }
+  }
+}
+
+function updateSendCalc() {
+  const total    = getTotal();
+  const arrived  = Math.round(total * 0.78);
+  const opened   = Math.round(arrived * 0.42);
+  document.getElementById('sendCount').textContent    = total.toLocaleString();
+  document.getElementById('arrivedCount').textContent = '約 ' + arrived.toLocaleString() + ' 人';
+  document.getElementById('openedCount').textContent  = '約 ' + opened.toLocaleString() + ' 人';
+  recalcPoints();
+  updateMsgTabs();
+}
+
+function handleSend() {
+  const toast = document.getElementById('successToast');
+  toast.style.display = 'block';
+  setTimeout(() => { toast.style.display = 'none'; }, 3000);
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+
+renderSteps();
+updateTotal();
+</script>
+</body>
+</html>
